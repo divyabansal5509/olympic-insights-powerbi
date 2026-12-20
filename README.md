@@ -209,6 +209,6 @@ olympic-insights-powerbi/
 
 ## Author
 
-**Divya Bansal** · [LinkedIn](https://www.linkedin.com/in/divyabansal5509)
+**Divya Bansal** · [LinkedIn](https://www.linkedin.com/in/divya-bansal04/)
 
 Data: Olympedia-based historical Olympics dataset provided with the course brief. This is an independent learning project and is not affiliated with the IOC.
