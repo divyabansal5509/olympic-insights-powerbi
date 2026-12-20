@@ -1,0 +1,129 @@
+// =====================================================================
+// Olympic Insights – DAX measures (home table: _Measures)
+// Model: Fact_Results + Dim_Athlete, Dim_Event, Dim_Country, Dim_Games, Check_Tally
+// =====================================================================
+
+// ---------- Medals ----------
+Total Medals = DISTINCTCOUNTNOBLANK ( Fact_Results[medal_key] )
+Gold Medals = CALCULATE ( [Total Medals], Fact_Results[medal] = "Gold" )
+Silver Medals = CALCULATE ( [Total Medals], Fact_Results[medal] = "Silver" )
+Bronze Medals = CALCULATE ( [Total Medals], Fact_Results[medal] = "Bronze" )
+
+// ---------- Validation against the official tally ----------
+Tally Medals = SUM ( Check_Tally[total] )
+Tally Gap = [Total Medals] - [Tally Medals]
+
+// ---------- Participation ----------
+Total Athletes = DISTINCTCOUNT ( Fact_Results[athlete_id] )
+Countries Participated = DISTINCTCOUNT ( Fact_Results[country_noc] )
+Events Held = DISTINCTCOUNT ( Fact_Results[result_id] )
+Olympic Appearances = DISTINCTCOUNT ( Fact_Results[edition_id] )
+
+// ---------- Country ----------
+Medals per 100 Athletes = DIVIDE ( [Total Medals], [Total Athletes] ) * 100
+Selected Country = SELECTEDVALUE ( Dim_Country[country], "All Countries" )
+
+// ---------- Athletes ----------
+// medal holds empty text (""), not BLANK, so test with <> ""
+Medal-Winning Athletes =
+CALCULATE ( [Total Athletes], KEEPFILTERS ( Fact_Results[medal] <> "" ) )
+Non-Medal Athletes = [Total Athletes] - [Medal-Winning Athletes]
+Medal-Winning Athletes % = DIVIDE ( [Medal-Winning Athletes], [Total Athletes] )
+
+// ---------- Sports and events ----------
+Total Sports = COUNTROWS ( SUMMARIZE ( Fact_Results, Dim_Event[sport] ) )
+Unique Events = COUNTROWS ( SUMMARIZE ( Fact_Results, Dim_Event[sport_event] ) )
+
+Events Added =
+VAR CurYear = SELECTEDVALUE ( Dim_Games[year] )
+VAR CurSeason = SELECTEDVALUE ( Dim_Games[season] )
+VAR PrevYear =
+    CALCULATE (
+        MAX ( Dim_Games[year] ),
+        REMOVEFILTERS ( Dim_Games ),
+        Dim_Games[season] = CurSeason,
+        Dim_Games[year] < CurYear,
+        Dim_Games[games_status] = "Held"
+    )
+VAR PrevEvents =
+    CALCULATE (
+        [Events Held],
+        REMOVEFILTERS ( Dim_Games ),
+        Dim_Games[season] = CurSeason,
+        Dim_Games[year] = PrevYear
+    )
+RETURN
+    IF (
+        NOT ISBLANK ( [Events Held] ) && NOT ISBLANK ( PrevYear ) && NOT ISBLANK ( CurSeason ),
+        [Events Held] - PrevEvents
+    )
+
+Leading Country =
+IF (
+    [Total Medals] > 0,
+    CONCATENATEX (
+        TOPN ( 1, VALUES ( Dim_Country[country] ), [Total Medals], DESC ),
+        Dim_Country[country],
+        ", "
+    )
+)
+
+Top Country Share % =
+DIVIDE ( MAXX ( VALUES ( Dim_Country[country] ), [Total Medals] ), [Total Medals] )
+
+// ---------- Hosts (no relationship from Dim_Games[host_noc]; TREATAS links it) ----------
+Games Hosted =
+CALCULATE (
+    COUNTROWS ( Dim_Games ),
+    Dim_Games[games_status] IN { "Held", "Held (no results in data)" },
+    TREATAS ( VALUES ( Dim_Country[noc] ), Dim_Games[host_noc] )
+)
+Medals as Host = CALCULATE ( [Total Medals], Fact_Results[is_host] = TRUE () )
+Medals as Non-Host = CALCULATE ( [Total Medals], Fact_Results[is_host] = FALSE () )
+Avg Medals as Host =
+DIVIDE ( [Medals as Host], CALCULATE ( [Olympic Appearances], Fact_Results[is_host] = TRUE () ) )
+Avg Medals as Non-Host =
+DIVIDE ( [Medals as Non-Host], CALCULATE ( [Olympic Appearances], Fact_Results[is_host] = FALSE () ) )
+
+// ---------- Gender and age ----------
+Male Athletes = CALCULATE ( [Total Athletes], Dim_Athlete[sex] = "Male" )
+Female Athletes = CALCULATE ( [Total Athletes], Dim_Athlete[sex] = "Female" )
+
+// one row per athlete per Games, so multi-event athletes are not over-weighted
+Average Age =
+AVERAGEX (
+    SUMMARIZE ( Fact_Results, Fact_Results[athlete_id], Fact_Results[edition_id], Fact_Results[age] ),
+    Fact_Results[age]
+)
+
+Youngest Medallist Age =
+CALCULATE ( MIN ( Fact_Results[age] ), KEEPFILTERS ( Fact_Results[medal] <> "" ) )
+Oldest Medallist Age =
+CALCULATE ( MAX ( Fact_Results[age] ), KEEPFILTERS ( Fact_Results[medal] <> "" ) )
+
+// SUMMARIZE over the fact table so the age and medal filters reach the athlete names
+Youngest Medallist =
+VAR TargetAge = [Youngest Medallist Age]
+RETURN
+    CONCATENATEX (
+        CALCULATETABLE (
+            SUMMARIZE ( Fact_Results, Dim_Athlete[athlete_label] ),
+            KEEPFILTERS ( Fact_Results[medal] <> "" ),
+            KEEPFILTERS ( Fact_Results[age] = TargetAge )
+        ),
+        Dim_Athlete[athlete_label],
+        ", "
+    )
+
+Oldest Medallist =
+VAR TargetAge = [Oldest Medallist Age]
+RETURN
+    CONCATENATEX (
+        CALCULATETABLE (
+            SUMMARIZE ( Fact_Results, Dim_Athlete[athlete_label] ),
+            KEEPFILTERS ( Fact_Results[medal] <> "" ),
+            KEEPFILTERS ( Fact_Results[age] = TargetAge )
+        ),
+        Dim_Athlete[athlete_label],
+        ", "
+    )
